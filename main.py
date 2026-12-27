@@ -1,31 +1,57 @@
-"""Generate the validated competition entry for Monday Ate My Alarm."""
-
-from pathlib import Path
+import io
+import os
 import sys
+from collections import namedtuple
+from typing import Callable, Tuple
 
-EXCUSE = (
-    "My Monday rule: Tariq keeps my twin-bell alarm. "
-    'He pulled the battery at 6:47 because I "looked busy dreaming." '
-    "Priya already owns my 9:03. Eviction pending."
+LIMIT_MIN = 1
+LIMIT_MAX = 160
+FALLBACK_OUTPUT = "/output/entry.txt"
+
+SEGMENTS: Tuple[str, ...] = (
+    "Since 2021 Greg puts my buzzing Casio in a pie tin Mondays—",
+    'at 6:47 he used oven mitts to free the "cicada" off the balcony. ',
+    "His Xbox is on eBay. Freed too.",
+)
+
+Rule = namedtuple("Rule", ("label", "check"))
+WriteReport = namedtuple("WriteReport", ("path", "chars", "bytes_written"))
+
+RULES: Tuple[Rule, ...] = (
+    Rule("non-empty text", lambda s: bool(s.strip())),
+    Rule("no line breaks", lambda s: ("\n" not in s) and ("\r" not in s)),
+    Rule("character bounds 1..160", lambda s: LIMIT_MIN <= len(s) <= LIMIT_MAX),
 )
 
 
-def emit_entry(destination: str) -> int:
-    if EXCUSE.endswith(("\n", "\r")):
-        raise ValueError("Entry text cannot end with a newline.")
-    if not EXCUSE.strip():
-        raise ValueError("Entry text cannot be blank or whitespace.")
-    length = len(EXCUSE)
-    if length < 1 or length > 160:
-        raise ValueError(f"Entry text must be 1..160 characters, got {length}.")
+def build_line() -> str:
+    return "".join(SEGMENTS)
 
-    out = Path(destination)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8", newline="") as handle:
-        handle.write(EXCUSE)
-    return length
+
+def verify_rules(text: str, rules: Tuple[Rule, ...] = RULES) -> None:
+    for rule in rules:
+        predicate: Callable[[str], bool] = rule.check
+        if not predicate(text):
+            raise RuntimeError(f"Entry failed validation rule: {rule.label}")
+
+
+def persist_utf8(destination: str, text: str) -> WriteReport:
+    parent = os.path.dirname(os.path.abspath(destination))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    encoded = text.encode("utf-8")
+    with io.open(destination, mode="wb") as stream:
+        written = stream.write(encoded)
+    return WriteReport(path=destination, chars=len(text), bytes_written=written)
+
+
+def run(args: list[str]) -> int:
+    target = args[0] if args else FALLBACK_OUTPUT
+    line = build_line()
+    verify_rules(line)
+    persist_utf8(target, line)
+    return 0
 
 
 if __name__ == "__main__":
-    output_location = sys.argv[1] if len(sys.argv) > 1 else "/output/entry.txt"
-    emit_entry(output_location)
+    raise SystemExit(run(sys.argv[1:]))
